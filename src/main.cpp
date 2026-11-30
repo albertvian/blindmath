@@ -1,0 +1,136 @@
+// FASE 0 - Smoke test de hardware: LittleFS, I2C scan, teclado MCP23017, buzzer.
+// Aceite (PLANO.md): LittleFS, scan I2C (0x20), "MCP23017 configurado", beep no boot,
+// e cada tecla impressa com o caractere certo. Se algo vier trocado, corrija o KEYMAP em pins.h.
+#include <Arduino.h>
+#include <Wire.h>
+#include <LittleFS.h>
+#include "pins.h"
+
+static const uint8_t IODIRA = 0x00, GPPUA = 0x0C, GPIOA = 0x12;
+
+static bool mcpWrite(uint8_t reg, uint8_t a, uint8_t b) {
+  Wire.beginTransmission(MCP_ADDR);
+  Wire.write(reg); Wire.write(a); Wire.write(b);   // endereco sequencial A->B (BANK=0)
+  return Wire.endTransmission() == 0;
+}
+
+static bool mcpRead(uint8_t reg, uint16_t &v) {    // v = (B << 8) | A
+  Wire.beginTransmission(MCP_ADDR);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((int)MCP_ADDR, 2) != 2) return false;
+  uint8_t a = Wire.read(), b = Wire.read();
+  v = (uint16_t)b << 8 | a;
+  return true;
+}
+
+static bool mcpReadKeys(uint16_t &bits) {          // bit = 1 -> tecla pressionada (ativo baixo)
+  uint16_t raw;
+  if (!mcpRead(GPIOA, raw)) return false;
+  bits = ~raw;
+  return true;
+}
+
+static void beep(int hz, int ms) {                 // buzzer passivo: precisa de onda (PLANO 1.4)
+  ledcSetup(0, hz, 8);
+  ledcAttachPin(PIN_BUZZER, 0);
+  ledcWriteTone(0, hz);
+  delay(ms);
+  ledcWriteTone(0, 0);
+}
+
+static int busSDA, busSCL, busSDAnp, busSCLnp, busSDAmv, busSCLmv;
+
+static void report() {
+  Serial.println("\n== BlindMath: smoke test ==");
+
+  // 1) LittleFS
+  if (LittleFS.begin(false)) {
+    Serial.printf("LittleFS ok: %u/%u bytes usados\n", (unsigned)LittleFS.usedBytes(), (unsigned)LittleFS.totalBytes());
+    int n = 0;
+    File root = LittleFS.open("/");
+    for (File f = root.openNextFile(); f; f = root.openNextFile(), n++)
+      Serial.printf("  %-20s %7u B\n", f.name(), (unsigned)f.size());
+    Serial.printf("  (%d arquivos)\n", n);
+  } else {
+    Serial.println("LittleFS FALHOU (normal antes da Fase 1; rode: pio run -t uploadfs)");
+  }
+
+  // 2) I2C: nivel eletrico das linhas (medido antes do Wire.begin) + scan
+  Serial.printf("Linhas I2C em repouso: SDA(D4)=%s  SCL(D5)=%s  (esperado: 1 e 1)\n",
+                busSDA ? "1" : "0 <- PRESA EM GND", busSCL ? "1" : "0 <- PRESA EM GND");
+  Serial.printf("  sem pull-up do ESP: SDA=%d SCL=%d  (0 aqui = falta resistor de pull-up externo)\n",
+                busSDAnp, busSCLnp);
+  Serial.printf("  tensao (ADC): SDA=%d mV  SCL=%d mV\n", busSDAmv, busSCLmv);
+  Serial.println("I2C scan:"); Serial.flush();
+  int found = 0;
+  for (uint8_t a = 1; a < 127; a++) {
+    Wire.beginTransmission(a);
+    uint8_t e = Wire.endTransmission();
+    if (e == 0) {
+      Serial.printf("  0x%02X%s\n", a, a == MCP_ADDR ? "  <- MCP_ADDR" : "");
+      found++;
+    } else if (e != 2 && a == 1) {
+      Serial.printf("  erro de barramento %u no 1o endereco (4/5 = timeout/linha presa) - scan abortado\n", e);
+      break;
+    }
+  }
+  if (!found) Serial.println("  nenhum dispositivo! Confira SDA=D4, SCL=D5, VCC e GND do MCP");
+
+  // 3) MCP23017: entradas + pull-up, e confere lendo de volta
+  uint16_t dir = 0, pu = 0;
+  if (mcpWrite(IODIRA, 0xFF, 0xFF) && mcpWrite(GPPUA, 0xFF, 0xFF) &&
+      mcpRead(IODIRA, dir) && mcpRead(GPPUA, pu) && dir == 0xFFFF && pu == 0xFFFF)
+    Serial.printf("MCP23017 0x%02X configurado (entradas + pull-up)\n", MCP_ADDR);
+  else
+    Serial.printf("MCP23017 NAO respondeu em 0x%02X (IODIR=0x%04X GPPU=0x%04X) - "
+                  "se o scan mostrou outro endereco 0x20..0x27, ajuste MCP_ADDR em pins.h\n",
+                  MCP_ADDR, dir, pu);
+
+  Serial.println("Aperte as teclas...");
+}
+
+void setup() {
+  Serial.begin(115200);
+  // mede SDA/SCL antes de o Wire assumir os pinos
+  pinMode(PIN_SDA, INPUT); pinMode(PIN_SCL, INPUT); delay(5);
+  busSDAnp = digitalRead(PIN_SDA); busSCLnp = digitalRead(PIN_SCL);
+  pinMode(PIN_SDA, INPUT_PULLUP); pinMode(PIN_SCL, INPUT_PULLUP); delay(5);
+  busSDA = digitalRead(PIN_SDA); busSCL = digitalRead(PIN_SCL);
+  busSDAmv = analogReadMilliVolts(PIN_SDA); busSCLmv = analogReadMilliVolts(PIN_SCL);
+  pinMode(PIN_SDA, INPUT_PULLUP); pinMode(PIN_SCL, INPUT_PULLUP);   // analogRead reconfigura o pino
+  Wire.begin(PIN_SDA, PIN_SCL, 100000);   // 100 kHz durante o diagnostico
+  Wire.setTimeOut(20);                    // ms - evita travar se o barramento estiver preso
+  while (!Serial && millis() < 5000) delay(10);   // USB nativa: espera o monitor abrir a porta
+  delay(200);
+  report();
+  // Buzzer
+  beep(2000, 150);
+  Serial.println("Beep enviado.");
+}
+
+void loop() {
+  static uint16_t stable = 0, prev = 0;
+  static bool wasConn = true;
+  static uint32_t tBeat = 0;
+  bool conn = (bool)Serial;
+  if (conn && !wasConn) { delay(200); report(); }   // monitor abriu depois do boot: repete o relatorio
+  wasConn = conn;
+  if (millis() - tBeat > 2000) { tBeat = millis(); Serial.printf("vivo %lus\n", millis() / 1000); }
+  uint16_t now;
+  if (!mcpReadKeys(now)) { Serial.println("falha de leitura I2C"); delay(500); return; }
+
+  // Debounce: aceita o estado so apos 2 leituras iguais seguidas (~20 ms)
+  if (now == prev && now != stable) {
+    uint16_t pressed = now & ~stable, released = stable & ~now;
+    for (int i = 0; i < 16; i++) {
+      if (pressed & (1u << i))
+        Serial.printf("tecla '%c'  (bit %2d = GP%c%d)\n", KEYMAP[i], i, i < 8 ? 'A' : 'B', i & 7);
+      if (released & (1u << i))
+        Serial.printf("      '%c' solta\n", KEYMAP[i]);
+    }
+    stable = now;
+  }
+  prev = now;
+  delay(10);
+}
