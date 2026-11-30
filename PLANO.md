@@ -6,16 +6,16 @@
 
 | Fase | Descrição | Status |
 |---|---|---|
-| 0 | Esqueleto PlatformIO + mapa de hardware + smoke test | 🟡 MCP OK fora da placa; **na placa falta o jumper de GND** e o teste das 16 teclas (ver §1.1) |
+| 0 | Esqueleto PlatformIO + mapa de hardware + smoke test | ✅ LittleFS, I2C, MCP 0x20 **na placa** e **16/16 teclas corretas**. Pendente só o beep (buzzer sem alimentação, §1.1 #6) |
 | 1 | Geração dos áudios (gTTS → WAV) + upload LittleFS | ✅ 54 WAV (1,8 MB) gravados; LittleFS 2,0/6,2 MB; smoke test lista todos |
-| 2 | Player I2S (MAX98357A) com fila de clipes | 🟡 software OK (tempos corretos, sem erros); MAX **vivo**, mas só soa apertando no soquete J1; falta avaliar emenda/volume |
+| 2 | Player I2S (MAX98357A) com fila de clipes | 🟡 software OK (tempos certos, sem erros); **MAX mudo** na placa (antes só soava apertando o J1). Próximo: 5 jumpers XIAO→MAX fora da placa → soquete ou MAX danificado |
 | 3 | Número → lista de clipes (lógica pura + testes) | ✅ 6/6 testes (40 asserções) passando na XIAO |
 | 4 | Teclado MCP23017 (debounce, eventos) | ⬜ |
-| 5 | Máquina de estados da calculadora | ⬜ |
+| 5 | Máquina de estados da calculadora | 🟡 lógica em `lib/calc` ✅ **10/10 testes passando na XIAO**; falta integrar no `main.cpp` (teclado → calc → áudio) |
 | 6 | Erros, buzzer, polimento (interromper fala, volume) | ⬜ |
 | 7 | Checklist de aceitação | ⬜ |
 
-**Fase atual:** 2 (player I2S) · bancada pendente: jumper GND + teste das 16 teclas (Fase 0) · **Último commit/tag:** ver `git log`
+**Fase atual:** 2 (MAX98357A mudo — teste com 5 jumpers fora da placa) e integração 4+5 no `main.cpp` · **Último commit/tag:** ver `git log`
 
 ---
 
@@ -31,7 +31,7 @@
 | I2C SCL | D5 | 6 | MCP23017 SCL |
 
 **Teclas** (16, todas ligadas ao GND → pull-up interno do MCP, ativas em nível baixo; INTA/INTB não ligados → usar *polling*).
-Mapa refeito a partir da netlist + pinagem do módulo CJMCU-2317 (fileira longa: `PA7..PA0,GND,VCC | PB0..PB7,GND,VCC`; o módulo fica invertido na placa → **J3 = VCC,GND,PA0..PA7** e **J2 = VCC,GND,PB7..PB0**). *Ainda não confirmado com as teclas reais.*
+Mapa refeito a partir da netlist + pinagem do módulo CJMCU-2317 (fileira longa: `PA7..PA0,GND,VCC | PB0..PB7,GND,VCC`; o módulo fica invertido na placa → **J3 = VCC,GND,PA0..PA7** e **J2 = VCC,GND,PB7..PB0**). ✅ **Confirmado nas 16 teclas reais.**
 
 | GPA0 | GPA1 | GPA2 | GPA3 | GPA4 | GPA5 | GPA6 | GPA7 |
 |---|---|---|---|---|---|---|---|
@@ -52,7 +52,7 @@ Tudo isso está em `include/pins.h` (tabela `KEYMAP`).
 | 2 | **XIAO e MAX98357A montados em soquetes trocados** (D5 caía num GND do MAX) | ✅ corrigido. o MAX ficou no soquete da XIAO e **sobreviveu** (tocou na Fase 2) |
 | 3 | **RST do MCP23017 sem ligação** (J5 pino 3 vazio) → chip preso em reset | ✅ fio RST→VCC no módulo |
 | 4 | Jumper Dupont do SCL partido | ✅ trocado. Com 5 fios fora da placa o MCP respondeu em **0x20** |
-| 5 | **Soquete J5 sem contato** em SDA/SCL (e provavelmente GND) | 🟡 SDA e SCL com jumpers diretos XIAO→módulo; **falta jumper GND** (na placa dá timeout I2C) |
+| 5 | **Soquete J5 sem contato** em SDA/SCL (e provavelmente GND) | ✅ após mudanças no hardware o MCP responde na placa (0x20) e lê as 16 teclas sem falha de I2C |
 | 6 | **Buzzer sem alimentação**: BZ1 entre GND e coletor do Q1 | ❌ precisa corrigir: `+` do buzzer no 3V3 (ou 5 V), `−` no coletor |
 | 7 | XIAO D5 testada fora da placa | ✅ pino bom |
 | 8 | **Soquete J1 (MAX98357A) sem contato** — o som só sai apertando o módulo | 🟡 provisório: segurar o módulo ou ligar por jumpers. **Definitivo:** ressoldar os pinos de J1/J2/J3/J5 (pads com alívio térmico pedem mais tempo de ferro) ou trocar por soquetes de pino torneado / soldar os módulos |
@@ -60,7 +60,7 @@ Tudo isso está em `include/pins.h` (tabela `KEYMAP`).
 **Correções para a próxima versão da PCB (KiCad):** J5 pino 3 (RST) → +3.3V · `+` do BZ1 → +3.3V/VBUS · J3 pino 1 usa símbolo `+3V3` (rede separada de `+3.3V`, ficou desligado) · `.kicad_pcb` atual tem 17 trilhas desconectadas e J2/J3 sobrepostos (~0,5 mm fora do passo do módulo) · isolação de 0,5 mm até o cobre de GND é apertada para placa caseira (usar 0,8–1 mm) · considerar soldar o módulo em vez de usar soquete.
 
 ### ⚠️ Pontos de atenção (verificar na bancada)
-1. **`KEYMAP`** deduzido (acima) — o smoke test imprime tecla + bit; se algo vier trocado, corrija só o `KEYMAP`.
+1. **`KEYMAP`** ✅ confirmado (16/16).
 2. **Endereço I2C:** `0x20` ✅ confirmado.
 3. **MAX98357A em 3,3 V** → volume baixo. Se faltar volume, alimente o Vin pelo 5 V (VBUS). `GAIN` está no GND (≈12 dB) e `SD` flutuando (mistura L+R ÷ 2, ok para mono).
 4. **Buzzer “psv” (passivo)** → precisa de onda (usamos `ledcWriteTone`), não de nível DC. Se for do tipo magnético (bobina), adicione diodo de roda-livre em paralelo. **Hoje não toca: falta alimentação (§1.1 #6).**
@@ -86,6 +86,12 @@ Tudo isso está em `include/pins.h` (tabela `KEYMAP`).
 - **Limite vale para o resultado?** Entradas são −1000…1000, mas `1000 × 1000 = 1.000.000`. *Default:* o resultado pode ir até ±1.000.000, falado por extenso (“mil novecentos e noventa e oito”).
 - **Divisão não exata** (10 ÷ 3). *Default:* 2 casas decimais, truncadas, falado com “vírgula” (“três vírgula trinta e três”).
 - **Tecla `=` sem digitar nada:** *Default:* repete “Digite o primeiro/segundo número”.
+- **Decisões tomadas na Fase 5** (casos que o fluxo não definia):
+  - Limite: avisa **na hora** em que o número passa de 1000 (não espera o `=`), descarta a entrada e repete a pergunta. 1000 é aceito.
+  - Teclas fora de hora não falam nada e marcam erro (beep na Fase 6): `+ * /` durante a digitação, `-` depois de um dígito, segundo `-`.
+  - Dígito na etapa “Selecione a operação” → erro + repete “Selecione a operação”; `=` nessa etapa só repete a pergunta.
+  - Depois do resultado (ou de ÷0) volta a S_NUM1 e já fala “Digite o primeiro número”.
+  - Resultado falado como “V1 op V2 igual R”; “-0” vira 0.
 
 ---
 
@@ -144,9 +150,10 @@ Regras do pt-BR para a montagem dos números (Fase 3): `100`=“cem”, `101–1
 - **Arquivos novos:** `src/keypad.h/.cpp` — `keypad::begin()`, `bool keypad::poll(char &key)` (evento de **pressionar**, com debounce).
 - **Aceite:** sem repetição ao segurar; sem “fantasma” ao apertar duas teclas; 16 teclas corretas.
 
-### Fase 5 — Máquina de estados
-- **Arquivos novos:** `src/calc.h/.cpp` (estados, entrada, aritmética com `long`/divisão com 2 casas); `main.cpp` vira só `setup/loop`.
+### Fase 5 — Máquina de estados *(lógica pronta e testada; falta integrar)*
+- **Arquivos:** `lib/calc/calc.h/.cpp` (lógica pura, como o numspeech: `Calculator::begin(out)` e `press(key, out)` devolvem os clipes a falar em `Output` + flag `error` para o beep) e `test/test_calc/test_main.cpp`. Falta: `main.cpp` virar só `setup/loop` ligando teclado → `audio::stop()` → `calc.press()` → `audio::say()`.
 - **Aceite:** executar todo o fluxo da seção 3, inclusive `Limpar` em cada etapa.
+- **Testes (`pio test -e seeed_xiao_esp32s3 -f test_calc`):** boot, dígitos, 1º número/operação, contas inteiras (−1000+1000, 999×999, −5×−5, 1000×1000, 3−10), divisão (10÷3, 10÷2, 1÷20, −10÷4, 1÷300), ÷0, limite (1001, −1001, 1000, 5000 no 2º número), Limpar em cada etapa, `=` sem número, teclas fora de hora.
 
 ### Fase 6 — Polimento
 - Interromper fala ao apertar tecla; beep curto de confirmação e beep de erro no buzzer; timeout de inatividade (opcional); volume (ganho digital em software); reduzir ruído no boot do amplificador.
