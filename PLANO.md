@@ -7,7 +7,7 @@
 | Fase | Descrição | Status |
 |---|---|---|
 | 0 | Esqueleto PlatformIO + mapa de hardware + smoke test | 🟡 MCP OK fora da placa; **na placa falta o jumper de GND** e o teste das 16 teclas (ver §1.1) |
-| 1 | Geração dos áudios (gTTS → WAV) + upload LittleFS | 🟡 54 WAV gerados e conferidos (1,8 MB); **falta** `pio run -t uploadfs` com a placa no USB e ouvir alguns no PC |
+| 1 | Geração dos áudios (gTTS → WAV) + upload LittleFS | ✅ 54 WAV (1,8 MB) gravados; LittleFS 2,0/6,2 MB; smoke test lista todos |
 | 2 | Player I2S (MAX98357A) com fila de clipes | ⬜ (MAX pode ter sido danificado — ver §1.1) |
 | 3 | Número → lista de clipes (lógica pura + testes) | ✅ 6/6 testes (40 asserções) passando na XIAO |
 | 4 | Teclado MCP23017 (debounce, eventos) | ⬜ |
@@ -15,7 +15,7 @@
 | 6 | Erros, buzzer, polimento (interromper fala, volume) | ⬜ |
 | 7 | Checklist de aceitação | ⬜ |
 
-**Fase atual:** 0 (bancada: jumper GND + teste das 16 teclas) · próxima de software: 1 (áudios) · **Último commit/tag:** ver `git log` (Fase 3 concluída)
+**Fase atual:** 2 (player I2S) · bancada pendente: jumper GND + teste das 16 teclas (Fase 0) · **Último commit/tag:** ver `git log`
 
 ---
 
@@ -114,7 +114,7 @@ Regras do pt-BR para a montagem dos números (Fase 3): `100`=“cem”, `101–1
 - **Monitor serial:** a USB nativa reseta e reabre a porta; use `pio device monitor` e aperte **R** na XIAO se não aparecer o boot.
 - **Se falhar:** me mande o log serial inteiro.
 
-### Fase 1 — Áudios *(WAV gerados; falta gravar na placa)*
+### Fase 1 — Áudios *(✅ concluída)*
 - **Arquivos:** `tools/gerar_audios.py` (já pronto), `data/*.wav`.
 - **Pré-requisito:** ffmpeg instalado via `winget install Gyan.FFmpeg` (fica em `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg_...\bin`). **Não precisa do Python do python.org:** dá para usar o Python do PlatformIO num venv: `~/.platformio/python3/python.exe -m venv venv` → `venv\Scripts\pip install gTTS` → `venv\Scripts\python tools/gerar_audios.py` (com o ffmpeg no PATH).
 - **Passos:** `pip install gTTS` → instalar ffmpeg → `python tools/gerar_audios.py` → ouvir alguns WAV no PC (conferir corte de silêncio e volume) → `pio run -t uploadfs`.
