@@ -88,6 +88,16 @@ void Calculator::numberKey(char key, Output &out) {
     add(out, DIGIT[key - '0']);
     return;
   }
+  if (st_ == State::Num1 && in_.hasDigit && isOp(key)) {   // operador confirma o 1o numero
+    v1_ = in_.signedValue();
+    op_ = key;
+    addNumber(out, v1_);
+    add(out, opClip(key));
+    add(out, "f_segundo");
+    st_ = State::Num2;
+    in_.reset();
+    return;
+  }
   if (key == '-' && !in_.hasDigit && !in_.negative) {   // sinal so antes do 1o digito
     in_.negative = true;
     add(out, "menos");

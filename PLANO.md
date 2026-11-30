@@ -11,7 +11,7 @@
 | 2 | Player I2S (MAX98357A) com fila de clipes | 🟡 software OK (tempos certos, sem erros); **MAX mudo** na placa (antes só soava apertando o J1). Próximo: 5 jumpers XIAO→MAX fora da placa → soquete ou MAX danificado |
 | 3 | Número → lista de clipes (lógica pura + testes) | ✅ 6/6 testes (40 asserções) passando na XIAO |
 | 4 | Teclado MCP23017 (debounce, eventos) | ✅ `src/keypad` (polling 10 ms, debounce, evento só ao apertar, reconexão automática); testado com as teclas reais |
-| 5 | Máquina de estados da calculadora | ✅ `lib/calc` (10/10 testes) **integrada** no `main.cpp`: teclado/serial → calc → áudio; fluxo completo conferido pelo log. Falta só ouvir (MAX mudo) |
+| 5 | Máquina de estados da calculadora | ✅ `lib/calc` (11/11 testes) **integrada** no `main.cpp`: teclado/serial → calc → áudio; fluxo completo conferido pelo log. Falta só ouvir (MAX mudo) |
 | 6 | Erros, buzzer, polimento (interromper fala, volume) | ⬜ |
 | 7 | Checklist de aceitação | ⬜ |
 
@@ -88,7 +88,8 @@ Tudo isso está em `include/pins.h` (tabela `KEYMAP`).
 - **Tecla `=` sem digitar nada:** *Default:* repete “Digite o primeiro/segundo número”.
 - **Decisões tomadas na Fase 5** (casos que o fluxo não definia):
   - Limite: avisa **na hora** em que o número passa de 1000 (não espera o `=`), descarta a entrada e repete a pergunta. 1000 é aceito.
-  - Teclas fora de hora não falam nada e marcam erro (beep na Fase 6): `+ * /` durante a digitação, `-` depois de um dígito, segundo `-`.
+  - **Operador confirma o 1º número** (pedido do usuário, 30/11): `2 + 3 =` funciona igual a `2 = + 3 =`; fala “V1 op” + “Digite o segundo número”. `-` antes de qualquer dígito continua sendo sinal (`-5 * -5 =`, `3 - -2 =`).
+  - Teclas fora de hora não falam nada e marcam erro (beep na Fase 6): operador sem número digitado, operador durante o 2º número (não encadeia contas), segundo `-`.
   - Dígito na etapa “Selecione a operação” → erro + repete “Selecione a operação”; `=` nessa etapa só repete a pergunta.
   - Depois do resultado (ou de ÷0) volta a S_NUM1 e já fala “Digite o primeiro número”.
   - Resultado falado como “V1 op V2 igual R”; “-0” vira 0.
@@ -151,7 +152,7 @@ Regras do pt-BR para a montagem dos números (Fase 3): `100`=“cem”, `101–1
 - **Aceite:** sem repetição ao segurar; sem “fantasma” ao apertar duas teclas; 16 teclas corretas.
 
 ### Fase 5 — Máquina de estados *(✅ concluída — falta só validar com som)*
-- **Arquivos:** `lib/calc/calc.h/.cpp` (lógica pura, como o numspeech: `Calculator::begin(out)` e `press(key, out)` devolvem os clipes a falar em `Output` + flag `error` para o beep) e `test/test_calc/test_main.cpp`. `src/main.cpp` agora é a aplicação: tecla → `audio::stop()` → `calc.press()` → `audio::say()` + beep de erro (não bloqueante). O log serial mostra cada tecla e a fala gerada; **dá para simular o teclado digitando no monitor** (ex.: `10=/3=`, `C`; `x` = `*`) e usar `t`/`s`/`vNN`. O diagnóstico da Fase 0 foi para `src/smoke.cpp` → `pio run -e smoke -t upload`.
+- **Arquivos:** `lib/calc/calc.h/.cpp` (lógica pura, como o numspeech: `Calculator::begin(out)` e `press(key, out)` devolvem os clipes a falar em `Output` + flag `error` para o beep) e `test/test_calc/test_main.cpp`. `src/main.cpp` agora é a aplicação: tecla → `audio::stop()` → `calc.press()` → `audio::say()` + beep de erro (não bloqueante). O log serial mostra cada tecla e a fala gerada; **dá para simular o teclado digitando no monitor** (ex.: `10/3=`, `-5*-5=`, `C`; `x` = `*`) e usar `t`/`s`/`vNN`. O diagnóstico da Fase 0 foi para `src/smoke.cpp` → `pio run -e smoke -t upload`.
 - **Aceite:** executar todo o fluxo da seção 3, inclusive `Limpar` em cada etapa.
 - **Testes (`pio test -e seeed_xiao_esp32s3 -f test_calc`):** boot, dígitos, 1º número/operação, contas inteiras (−1000+1000, 999×999, −5×−5, 1000×1000, 3−10), divisão (10÷3, 10÷2, 1÷20, −10÷4, 1÷300), ÷0, limite (1001, −1001, 1000, 5000 no 2º número), Limpar em cada etapa, `=` sem número, teclas fora de hora.
 

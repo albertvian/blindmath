@@ -3,7 +3,7 @@
 //
 // Monitor serial (115200), util para testar sem teclado/alto-falante:
 //   - cada tecla e o que seria falado aparecem no log;
-//   - digite teclas e Enter para simular o teclado, ex.: 10/3=   -5*-5=   C   (x tambem = *)
+//   - digite teclas e Enter para simular o teclado, ex.: 10/3=   -5*-5=   2=+3=   C   (x = *)
 //   - comandos: t = tom de teste 1 kHz, s = parar fala, v0..v100 = volume.
 // Diagnostico de hardware da Fase 0: pio run -e smoke -t upload
 #include <Arduino.h>

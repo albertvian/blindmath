@@ -100,9 +100,24 @@ void test_igual_sem_numero() {
   TEST_ASSERT_EQUAL_STRING("f_operacao", last("4=="));          // '=' na escolha da operacao
 }
 
+void test_operador_confirma_primeiro_numero() {
+  TEST_ASSERT_EQUAL_STRING("200 e 70 e 3 mais f_segundo", last("273+"));
+  TEST_ASSERT_TRUE(c.state() == State::Num2);
+  TEST_ASSERT_EQUAL_INT(273, c.value1());
+  TEST_ASSERT_EQUAL_STRING("5 menos f_segundo", last("5-"));              // '-' depois de digito = subtracao
+  TEST_ASSERT_EQUAL_STRING("2 mais 3 igual 5 f_primeiro", last("2+3="));
+  TEST_ASSERT_EQUAL_STRING("10 dividido 3 igual 3 virgula 30 e 3 f_primeiro", last("10/3="));
+  TEST_ASSERT_EQUAL_STRING("menos 5 vezes menos 5 igual 20 e 5 f_primeiro", last("-5*-5="));
+  TEST_ASSERT_EQUAL_STRING("3 menos menos 2 igual 5 f_primeiro", last("3--2="));  // 2o '-' = sinal do 2o numero
+  TEST_ASSERT_EQUAL_STRING("! f_div0 f_primeiro", last("7/0="));
+  TEST_ASSERT_EQUAL_STRING("f_limpo f_primeiro", last("4*C"));
+}
+
 void test_teclas_fora_de_hora() {
-  TEST_ASSERT_EQUAL_STRING("!", last("5+"));                    // operador durante o numero
-  TEST_ASSERT_EQUAL_STRING("!", last("5-"));                    // '-' depois de digito
+  TEST_ASSERT_EQUAL_STRING("!", last("+"));                     // operador sem numero
+  TEST_ASSERT_EQUAL_STRING("!", last("-+"));                    // so o sinal + operador
+  TEST_ASSERT_EQUAL_STRING("!", last("2+3+"));                  // operador durante o 2o numero
+  TEST_ASSERT_EQUAL_STRING("!", last("2+3-"));                  // '-' depois de digito no 2o numero
   TEST_ASSERT_EQUAL_STRING("!", last("--"));                    // segundo sinal
   TEST_ASSERT_EQUAL_STRING("! f_operacao", last("5=7"));        // digito na escolha da operacao
   TEST_ASSERT_EQUAL_STRING("0 f_operacao", last("-0="));       // "-0" vira 0
@@ -119,6 +134,7 @@ int runAll() {
   RUN_TEST(test_limite);
   RUN_TEST(test_limpar_em_cada_etapa);
   RUN_TEST(test_igual_sem_numero);
+  RUN_TEST(test_operador_confirma_primeiro_numero);
   RUN_TEST(test_teclas_fora_de_hora);
   return UNITY_END();
 }
