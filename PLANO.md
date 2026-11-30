@@ -10,12 +10,12 @@
 | 1 | Geração dos áudios (gTTS → WAV) + upload LittleFS | ✅ 54 WAV (1,8 MB) gravados; LittleFS 2,0/6,2 MB; smoke test lista todos |
 | 2 | Player I2S (MAX98357A) com fila de clipes | 🟡 software OK (tempos certos, sem erros); **MAX mudo** na placa (antes só soava apertando o J1). Próximo: 5 jumpers XIAO→MAX fora da placa → soquete ou MAX danificado |
 | 3 | Número → lista de clipes (lógica pura + testes) | ✅ 6/6 testes (40 asserções) passando na XIAO |
-| 4 | Teclado MCP23017 (debounce, eventos) | ⬜ |
-| 5 | Máquina de estados da calculadora | 🟡 lógica em `lib/calc` ✅ **10/10 testes passando na XIAO**; falta integrar no `main.cpp` (teclado → calc → áudio) |
+| 4 | Teclado MCP23017 (debounce, eventos) | ✅ `src/keypad` (polling 10 ms, debounce, evento só ao apertar, reconexão automática); testado com as teclas reais |
+| 5 | Máquina de estados da calculadora | ✅ `lib/calc` (10/10 testes) **integrada** no `main.cpp`: teclado/serial → calc → áudio; fluxo completo conferido pelo log. Falta só ouvir (MAX mudo) |
 | 6 | Erros, buzzer, polimento (interromper fala, volume) | ⬜ |
 | 7 | Checklist de aceitação | ⬜ |
 
-**Fase atual:** 2 (MAX98357A mudo — teste com 5 jumpers fora da placa) e integração 4+5 no `main.cpp` · **Último commit/tag:** ver `git log`
+**Fase atual:** 2 (MAX98357A mudo — teste com 5 jumpers fora da placa) → depois 6 (polimento) · **Último commit/tag:** ver `git log`
 
 ---
 
@@ -146,12 +146,12 @@ Regras do pt-BR para a montagem dos números (Fase 3): `100`=“cem”, `101–1
   - **No PC:** `pio test -e native -f test_numspeech` — precisa de gcc no PATH (MinGW-w64/MSYS2). Obs.: neste PC o código compila com `zig c++`, mas o **Smart App Control do Windows bloqueia rodar o .exe** de teste → use a placa.
 - **Aceite:** todos os testes passando (0, 7, 10, 15, 20, 21, 99, 100, 101, 110, 200, 273, 999, 1000, 1001, 1050, 1100, 1250, 1998, 2000, 2300, 100000, 101000, 998001, 999999, 1000000, −5, −1000, −1000000, limites/buffer e decimais 3,33 · 0,05 · 2,50 · 7,00 · −0,50 · −3,33).
 
-### Fase 4 — Teclado
-- **Arquivos novos:** `src/keypad.h/.cpp` — `keypad::begin()`, `bool keypad::poll(char &key)` (evento de **pressionar**, com debounce).
+### Fase 4 — Teclado *(✅ concluída)*
+- **Arquivos:** `src/keypad.h/.cpp` — `keypad::begin()`, `bool keypad::poll(char &key)` (evento de **pressionar**, debounce de 2 leituras a cada 10 ms, várias teclas juntas = um evento por tecla, teclas já apertadas na conexão não contam), `keypad::online()`; se o MCP cair, tenta reconfigurar a cada 1 s.
 - **Aceite:** sem repetição ao segurar; sem “fantasma” ao apertar duas teclas; 16 teclas corretas.
 
-### Fase 5 — Máquina de estados *(lógica pronta e testada; falta integrar)*
-- **Arquivos:** `lib/calc/calc.h/.cpp` (lógica pura, como o numspeech: `Calculator::begin(out)` e `press(key, out)` devolvem os clipes a falar em `Output` + flag `error` para o beep) e `test/test_calc/test_main.cpp`. Falta: `main.cpp` virar só `setup/loop` ligando teclado → `audio::stop()` → `calc.press()` → `audio::say()`.
+### Fase 5 — Máquina de estados *(✅ concluída — falta só validar com som)*
+- **Arquivos:** `lib/calc/calc.h/.cpp` (lógica pura, como o numspeech: `Calculator::begin(out)` e `press(key, out)` devolvem os clipes a falar em `Output` + flag `error` para o beep) e `test/test_calc/test_main.cpp`. `src/main.cpp` agora é a aplicação: tecla → `audio::stop()` → `calc.press()` → `audio::say()` + beep de erro (não bloqueante). O log serial mostra cada tecla e a fala gerada; **dá para simular o teclado digitando no monitor** (ex.: `10=/3=`, `C`; `x` = `*`) e usar `t`/`s`/`vNN`. O diagnóstico da Fase 0 foi para `src/smoke.cpp` → `pio run -e smoke -t upload`.
 - **Aceite:** executar todo o fluxo da seção 3, inclusive `Limpar` em cada etapa.
 - **Testes (`pio test -e seeed_xiao_esp32s3 -f test_calc`):** boot, dígitos, 1º número/operação, contas inteiras (−1000+1000, 999×999, −5×−5, 1000×1000, 3−10), divisão (10÷3, 10÷2, 1÷20, −10÷4, 1÷300), ÷0, limite (1001, −1001, 1000, 5000 no 2º número), Limpar em cada etapa, `=` sem número, teclas fora de hora.
 
