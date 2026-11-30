@@ -32,9 +32,9 @@ void stop();
 // true enquanto houver clipe tocando ou na fila.
 bool busy();
 
-// Ganho digital 0..MAX_VOLUME % (padrao 100). Acima de 100 % a voz satura (mais alta,
-// um pouco distorcida) - os clipes ja tem pico de ~70-85 % da escala.
-constexpr uint16_t MAX_VOLUME = 300;
+// Ganho digital 0..MAX_VOLUME %. Os clipes ja tem pico de ~70-85 % da escala: acima de 100 %
+// satura, e com o MAX em 3V3 ja estoura acima de ~70 % (a aplicacao usa 70 % por padrao).
+constexpr uint16_t MAX_VOLUME = 100;
 void setVolume(uint16_t percent);
 
 // Diagnostico: mede D0/D1/D2 com pull-up, pull-down e solto (ADC) e devolve os pinos ao I2S.

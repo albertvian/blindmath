@@ -8,11 +8,11 @@
 |---|---|---|
 | 0 | Esqueleto PlatformIO + mapa de hardware + smoke test | ✅ LittleFS, I2C, MCP 0x20 **na placa** e **16/16 teclas corretas**. Pendente só o beep (buzzer sem alimentação, §1.1 #6) |
 | 1 | Geração dos áudios (gTTS → WAV) + upload LittleFS | ✅ 54 WAV (1,8 MB) gravados; LittleFS 2,0/6,2 MB; smoke test lista todos |
-| 2 | Player I2S (MAX98357A) com fila de clipes | ✅ `src/player.*` (renomeado de `audio.*`: conflitava com o `Audio.h` da lib). Calculadora ouvida na placa. Volume `v0..v300`, sonda `p`. Teste independente com a lib ESP32-audioI2S: `pio run -e libtest -t upload` |
+| 2 | Player I2S (MAX98357A) com fila de clipes | ✅ `src/player.*` (renomeado de `audio.*`: conflitava com o `Audio.h` da lib). Calculadora ouvida na placa. Volume `v0..v100` (padrão 70 %), sonda `p`. Teste independente com a lib ESP32-audioI2S: `pio run -e libtest -t upload` |
 | 3 | Número → lista de clipes (lógica pura + testes) | ✅ 6/6 testes (40 asserções) passando na XIAO |
 | 4 | Teclado MCP23017 (debounce, eventos) | ✅ `src/keypad` (polling 10 ms, debounce, evento só ao apertar, reconexão automática); testado com as teclas reais |
 | 5 | Máquina de estados da calculadora | ✅ `lib/calc` (11/11 testes) **integrada** no `main.cpp`: teclado/serial → calc → áudio; fluxo completo conferido pelo log. Ouvida na placa |
-| 6 | Erros, buzzer, polimento (interromper fala, volume) | ⬜ |
+| 6 | Erros, buzzer, polimento (interromper fala, volume) | 🟡 feito: clique de confirmação (2,5 kHz/12 ms) e beep de erro (400 Hz/120 ms) ouvidos; fala interrompida pela tecla; pergunta repetida após 60 s sem uso; volume salvo na flash (padrão **70 %**: acima disso estoura com o MAX em 3V3); I2S iniciado antes de tudo no boot; comando `i` (estatísticas). **Falta:** teste de 10 min (`stress.py` pelo serial) e ouvir o estalo no boot |
 | 7 | Checklist de aceitação | ⬜ |
 
 **Fase atual:** 6 (polimento) → 7 (aceitação) · **Último commit/tag:** ver `git log`
@@ -53,7 +53,7 @@ Tudo isso está em `include/pins.h` (tabela `KEYMAP`).
 | 3 | **RST do MCP23017 sem ligação** (J5 pino 3 vazio) → chip preso em reset | ✅ fio RST→VCC no módulo |
 | 4 | Jumper Dupont do SCL partido | ✅ trocado. Com 5 fios fora da placa o MCP respondeu em **0x20** |
 | 5 | **Soquete J5 sem contato** em SDA/SCL (e provavelmente GND) | ✅ após mudanças no hardware o MCP responde na placa (0x20) e lê as 16 teclas sem falha de I2C |
-| 6 | **Buzzer sem alimentação**: BZ1 entre GND e coletor do Q1 | ❌ precisa corrigir: `+` do buzzer no 3V3 (ou 5 V), `−` no coletor |
+| 6 | **Buzzer sem alimentação**: BZ1 entre GND e coletor do Q1 | ✅ beep ouvido na placa (corrigir também no esquemático da próxima PCB: `+` no 3V3, `−` no coletor) |
 | 7 | XIAO D5 testada fora da placa | ✅ pino bom |
 | 8 | **Soquete J1 (MAX98357A) sem contato** — o som só sai apertando o módulo | 🟡 provisório: segurar o módulo ou ligar por jumpers. **Definitivo:** ressoldar os pinos de J1/J2/J3/J5 (pads com alívio térmico pedem mais tempo de ferro) ou trocar por soquetes de pino torneado / soldar os módulos |
 
