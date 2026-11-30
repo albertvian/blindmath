@@ -1,9 +1,15 @@
 // FASE 0 - Smoke test de hardware: LittleFS, I2C scan, teclado MCP23017, buzzer.
 // Aceite (PLANO.md): LittleFS, scan I2C (0x20), "MCP23017 configurado", beep no boot,
 // e cada tecla impressa com o caractere certo. Se algo vier trocado, corrija o KEYMAP em pins.h.
+// FASE 2 - no boot fala "BlindMath ligada!" e "mil duzentos e setenta e tres".
+// Comandos pelo monitor serial (digite e Enter):
+//   273 / -1000 / 1000000  -> fala o numero      3,33 ou 3.33 -> fala com virgula
+//   f_ligada / e / 200     -> toca o clipe        s -> para       v50 -> volume 50 %
 #include <Arduino.h>
 #include <Wire.h>
 #include <LittleFS.h>
+#include <stdlib.h>
+#include "audio.h"
 #include "pins.h"
 
 static const uint8_t IODIRA = 0x00, GPPUA = 0x0C, GPIOA = 0x12;
@@ -135,6 +141,54 @@ void setup() {
   // Buzzer
   beep(2000, 150);
   Serial.println("Beep enviado.");
+
+  // Audio (Fase 2)
+  if (audio::begin()) {
+    Serial.println("Audio I2S ok. Tom de 1 kHz (2 s) e depois: f_ligada + 1273");
+    audio::testTone(2000);
+    audio::say("f_ligada");
+    audio::sayNumber(1273);
+  } else {
+    Serial.println("Audio I2S FALHOU ao iniciar");
+  }
+  Serial.println("Comandos: numero (273, -5, 3,33) | nome de clipe | t = tom 60 s | s = parar | v0..v100 = volume");
+}
+
+// Le uma linha do monitor serial e executa (teste de audio sem teclado)
+static void serialCommand() {
+  static char line[24];
+  static int len = 0;
+  while (Serial.available()) {
+    char ch = Serial.read();
+    if (ch != '\n' && ch != '\r') { if (len < (int)sizeof line - 1) line[len++] = ch; continue; }
+    if (!len) continue;
+    line[len] = 0; len = 0;
+    char *end;
+    if (!strcmp(line, "s")) { audio::stop(); Serial.println("> parado"); continue; }
+    if (!strcmp(line, "t")) { audio::testTone(60000); Serial.println("> tom 1 kHz por 60 s (s = parar)"); continue; }
+    if (line[0] == 'v' && isdigit((unsigned char)line[1])) {
+      int v = atoi(line + 1); audio::setVolume(v); Serial.printf("> volume %d %%\n", v); continue;
+    }
+    for (char *p = line; *p; p++) if (*p == ',') *p = '.';
+    if (strchr(line, '.')) {                                  // decimal -> centesimos (trunca)
+      double d = strtod(line, &end);
+      if (!*end) {
+        long c = (long)(d * 100.0 + (d < 0 ? -0.5 : 0.5));
+        Serial.printf("> resultado %ld centesimos: %s\n", c, audio::sayResult(c) ? "ok" : "FORA DO LIMITE");
+        continue;
+      }
+    }
+    long n = strtol(line, &end, 10);
+    if (!*end) {
+      uint32_t t0 = millis();
+      bool ok = audio::sayNumber(n);
+      Serial.printf("> numero %ld: %s\n", n, ok ? "ok" : "FORA DO LIMITE");
+      if (ok) { while (audio::busy()) delay(5); Serial.printf("  (%lu ms falando)\n", millis() - t0); }
+      continue;
+    }
+    Serial.printf("> clipe '%s'\n", line);
+    audio::say(line);
+  }
 }
 
 // Testador de continuidade: com pull-DOWN interno (~45k), a linha so fica em ~3 V se o
@@ -143,8 +197,14 @@ static void contactTest() {
   Wire.end();
   pinMode(PIN_SDA, INPUT_PULLDOWN); pinMode(PIN_SCL, INPUT_PULLDOWN); delay(5);
   int sda = analogReadMilliVolts(PIN_SDA), scl = analogReadMilliVolts(PIN_SCL);
-  Serial.printf("contato: SDA %4d mV %-6s | SCL %4d mV %-6s\n",
-                sda, sda > 2000 ? "OK" : "ABERTO", scl, scl > 2000 ? "OK" : "ABERTO");
+  static int lastState = -1;
+  static uint32_t tLast = 0;
+  int state = (sda > 2000) | (scl > 2000) << 1;
+  if (state != lastState || millis() - tLast > 10000) {      // so imprime se mudar (ou a cada 10 s)
+    lastState = state; tLast = millis();
+    Serial.printf("contato: SDA %4d mV %-6s | SCL %4d mV %-6s\n",
+                  sda, sda > 2000 ? "OK" : "ABERTO", scl, scl > 2000 ? "OK" : "ABERTO");
+  }
   Wire.begin(PIN_SDA, PIN_SCL, 100000); Wire.setTimeOut(20);
   Wire.beginTransmission(MCP_ADDR);
   if (Wire.endTransmission() == 0 && mcpWrite(IODIRA, 0xFF, 0xFF) && mcpWrite(GPPUA, 0xFF, 0xFF))
@@ -159,7 +219,8 @@ void loop() {
   bool conn = (bool)Serial;
   if (conn && !wasConn) { delay(200); report(); }   // monitor abriu depois do boot: repete o relatorio
   wasConn = conn;
-  if (millis() - tBeat > 2000) { tBeat = millis(); Serial.printf("vivo %lus\n", millis() / 1000); }
+  if (millis() - tBeat > 30000) { tBeat = millis(); Serial.printf("vivo %lus\n", millis() / 1000); }
+  serialCommand();
   uint16_t now;
   if (!mcpReadKeys(now)) { contactTest(); return; }
 

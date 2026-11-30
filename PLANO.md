@@ -8,7 +8,7 @@
 |---|---|---|
 | 0 | Esqueleto PlatformIO + mapa de hardware + smoke test | 🟡 MCP OK fora da placa; **na placa falta o jumper de GND** e o teste das 16 teclas (ver §1.1) |
 | 1 | Geração dos áudios (gTTS → WAV) + upload LittleFS | ✅ 54 WAV (1,8 MB) gravados; LittleFS 2,0/6,2 MB; smoke test lista todos |
-| 2 | Player I2S (MAX98357A) com fila de clipes | ⬜ (MAX pode ter sido danificado — ver §1.1) |
+| 2 | Player I2S (MAX98357A) com fila de clipes | 🟡 software OK (tempos corretos, sem erros); MAX **vivo**, mas só soa apertando no soquete J1; falta avaliar emenda/volume |
 | 3 | Número → lista de clipes (lógica pura + testes) | ✅ 6/6 testes (40 asserções) passando na XIAO |
 | 4 | Teclado MCP23017 (debounce, eventos) | ⬜ |
 | 5 | Máquina de estados da calculadora | ⬜ |
@@ -49,12 +49,13 @@ Tudo isso está em `include/pins.h` (tabela `KEYMAP`).
 | # | Problema | Situação |
 |---|---|---|
 | 1 | Driver do Zadig/libwdi (`oem77.inf`) na interface serial da XIAO → sem porta COM | ✅ removido; XIAO = **COM5** |
-| 2 | **XIAO e MAX98357A montados em soquetes trocados** (D5 caía num GND do MAX) | ✅ corrigido. ⚠️ o MAX ficou no soquete da XIAO — **pode ter queimado**; conferir na Fase 2 |
+| 2 | **XIAO e MAX98357A montados em soquetes trocados** (D5 caía num GND do MAX) | ✅ corrigido. o MAX ficou no soquete da XIAO e **sobreviveu** (tocou na Fase 2) |
 | 3 | **RST do MCP23017 sem ligação** (J5 pino 3 vazio) → chip preso em reset | ✅ fio RST→VCC no módulo |
 | 4 | Jumper Dupont do SCL partido | ✅ trocado. Com 5 fios fora da placa o MCP respondeu em **0x20** |
 | 5 | **Soquete J5 sem contato** em SDA/SCL (e provavelmente GND) | 🟡 SDA e SCL com jumpers diretos XIAO→módulo; **falta jumper GND** (na placa dá timeout I2C) |
 | 6 | **Buzzer sem alimentação**: BZ1 entre GND e coletor do Q1 | ❌ precisa corrigir: `+` do buzzer no 3V3 (ou 5 V), `−` no coletor |
 | 7 | XIAO D5 testada fora da placa | ✅ pino bom |
+| 8 | **Soquete J1 (MAX98357A) sem contato** — o som só sai apertando o módulo | 🟡 provisório: segurar o módulo ou ligar por jumpers. **Definitivo:** ressoldar os pinos de J1/J2/J3/J5 (pads com alívio térmico pedem mais tempo de ferro) ou trocar por soquetes de pino torneado / soldar os módulos |
 
 **Correções para a próxima versão da PCB (KiCad):** J5 pino 3 (RST) → +3.3V · `+` do BZ1 → +3.3V/VBUS · J3 pino 1 usa símbolo `+3V3` (rede separada de `+3.3V`, ficou desligado) · `.kicad_pcb` atual tem 17 trilhas desconectadas e J2/J3 sobrepostos (~0,5 mm fora do passo do módulo) · isolação de 0,5 mm até o cobre de GND é apertada para placa caseira (usar 0,8–1 mm) · considerar soldar o módulo em vez de usar soquete.
 
@@ -122,9 +123,12 @@ Regras do pt-BR para a montagem dos números (Fase 3): `100`=“cem”, `101–1
 - **Resultado (30/11):** 54 clipes, todos 16 kHz/mono/16 bit, silêncio de início/fim < 0,1 s, picos de volume parecidos (15–28 k). Mais curto: `e` (0,39 s); mais longo: `f_limite` (4,3 s).
 - **Risco:** o TTS fala palavras soltas com entonação “final de frase”. Se soar picotado, ajustamos o texto (ex.: sem pontuação) ou o corte de silêncio no `ffmpeg`.
 
-### Fase 2 — Player de áudio
+### Fase 2 — Player de áudio *(software pronto; falta avaliação de áudio com bom contato)*
 - **Arquivos novos:** `src/audio.h/.cpp` — `audio::begin()`, `audio::say(const char* const* clips, n)` (enfileira), `audio::stop()`, `audio::busy()`.
-- **Detalhes:** I2S legado (`driver/i2s.h`), 16 kHz, 16 bit, **duplicar a amostra nos dois canais**; ler o WAV por blocos de 1 KB (pular cabeçalho de 44 bytes, validar o formato); abrir o próximo clipe sem pausa; task em núcleo separado.
+- **Detalhes:** I2S legado (`driver/i2s.h`), 16 kHz, 16 bit, **duplicar a amostra nos dois canais**; ler o WAV por blocos de 1 KB **percorrendo os chunks RIFF** (o ffmpeg insere `LIST`: os dados começam no byte **78**, não 44), validando formato; abrir o próximo clipe sem pausa; task no núcleo 0 (o `loop()` roda no 1); `tx_desc_auto_clear` + `i2s_zero_dma_buffer` no fim da fila (sem zumbido); `stop()` por contador de geração (descarta o clipe atual no próximo bloco).
+- **Implementado:** `src/audio.h/.cpp` — `begin()`, `say(clips, n)`, `say(clip)`, `sayNumber(n)`, `sayResult(centi)` (usam `numspeech`), `stop()`, `busy()`, `setVolume(0..100)`, `testTone(ms)` (onda quadrada 1 kHz, independe dos WAV), `errors()`.
+- **Teste pelo monitor serial** (`pio device monitor`, sem precisar do teclado): digite `273`, `-5`, `3,33`, `1000000` (fala o número), um nome de clipe (`f_limite`), `t` (tom 60 s), `s` (parar), `v50` (volume 50 %). No boot: tom de 2 s → “BlindMath ligada!” → “mil duzentos e setenta e três”.
+- **Medido:** `273` = 3,6 s (soma dos clipes ≈ 3,7 s), `-1000` = 1,3 s (≈ 1,4 s) → I2S consumindo na taxa certa.
 - **Aceite:** ao ligar, toca “BlindMath ligada!”; uma sequência `1000 + 200 + e + 70 + e + 3` sai contínua, sem estalo.
 
 ### Fase 3 — Número → clipes (lógica pura) *(✅ concluída — 6/6 testes passando na placa)*
