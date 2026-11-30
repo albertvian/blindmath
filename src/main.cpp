@@ -4,14 +4,14 @@
 // Monitor serial (115200), util para testar sem teclado/alto-falante:
 //   - cada tecla e o que seria falado aparecem no log;
 //   - digite teclas e Enter para simular o teclado, ex.: 10/3=   -5*-5=   2=+3=   C   (x = *)
-//   - comandos: t = tom de teste 1 kHz, s = parar fala, v0..v100 = volume.
+//   - comandos: t = tom de teste 1 kHz, s = parar fala, v0..v300 = volume (%), p = medir pinos do MAX.
 // Diagnostico de hardware da Fase 0: pio run -e smoke -t upload
 #include <Arduino.h>
 #include <LittleFS.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "audio.h"
+#include "player.h"
 #include "calc.h"
 #include "keypad.h"
 #include "pins.h"
@@ -69,6 +69,7 @@ static void serialInput() {
     line[len] = 0; len = 0;
     if (!strcmp(line, "t")) { audio::stop(); audio::testTone(60000); Serial.println("> tom 1 kHz (s = parar)"); continue; }
     if (!strcmp(line, "s")) { audio::stop(); Serial.println("> parado"); continue; }
+    if (!strcmp(line, "p")) { audio::probePins(); continue; }
     if (line[0] == 'v' && line[1] >= '0' && line[1] <= '9') {
       int v = atoi(line + 1); audio::setVolume(v); Serial.printf("> volume %d %%\n", v); continue;
     }

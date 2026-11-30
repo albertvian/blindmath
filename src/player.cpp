@@ -1,4 +1,4 @@
-#include "audio.h"
+#include "player.h"
 
 #include <Arduino.h>
 #include <LittleFS.h>
@@ -34,6 +34,8 @@ void addPending(int d) {
   pending += d;
   portEXIT_CRITICAL(&mux);
 }
+
+int16_t clip16(int32_t s) { return s > 32767 ? 32767 : s < -32768 ? -32768 : (int16_t)s; }
 
 uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 uint16_t rd16(const uint8_t *p) { return p[0] | p[1] << 8; }
@@ -89,9 +91,8 @@ void playTask(void *) {
         int k = frames < BLOCK / 2 ? frames : BLOCK / 2;
         uint16_t g = gain;
         for (int i = 0; i < k; i++, ph++) {
-          int32_t s = ((ph / 8) & 1) ? 16000 : -16000;   // 16 kHz / 16 = 1 kHz (quadrada)
-          s = (s * g) >> 8;
-          out[2 * i] = out[2 * i + 1] = (int16_t)s;
+          int32_t s = ((ph / 8) & 1) ? 32000 : -32000;   // 16 kHz / 16 = 1 kHz (quadrada, escala cheia)
+          out[2 * i] = out[2 * i + 1] = clip16((s * g) >> 8);
         }
         size_t w;
         i2s_write(PORT, out, k * 4, &w, portMAX_DELAY);
@@ -109,7 +110,7 @@ void playTask(void *) {
           uint16_t g = gain;
           for (int i = 0; i < samples; i++) {
             int32_t s = (int16_t)rd16(in + 2 * i);
-            if (g != 256) s = (s * g) >> 8;
+            if (g != 256) s = clip16((s * g) >> 8);    // >100 %: satura em vez de "dar a volta"
             out[2 * i] = out[2 * i + 1] = (int16_t)s;   // mesma amostra em L e R
           }
           size_t w;
@@ -194,8 +195,55 @@ void stop() {
 
 bool busy() { return pending > 0; }
 
-void setVolume(uint8_t percent) { gain = (uint16_t)(percent > 100 ? 256 : percent * 256 / 100); }
+void setVolume(uint16_t percent) {
+  if (percent > MAX_VOLUME) percent = MAX_VOLUME;
+  gain = (uint16_t)(percent * 256u / 100u);
+}
 
 uint32_t errors() { return errCount; }
+
+void probePins() {
+  stop();
+  delay(200);                                       // deixa o DMA esvaziar
+  i2s_stop(PORT);                                   // para o clock e solta os pinos da matriz
+  for (int g : {PIN_I2S_LRCK, PIN_I2S_BCLK, PIN_I2S_DIN}) gpio_reset_pin((gpio_num_t)g);
+  const struct { int pin; const char *nome; } p[] = {
+    {PIN_I2S_LRCK, "D0/LRC "}, {PIN_I2S_BCLK, "D1/BCLK"}, {PIN_I2S_DIN, "D2/DIN "}};
+  Serial.println("Pinos I2S (ESP com pull-up interno ~45k / pull-down interno ~45k):");
+  for (auto &x : p) {
+    pinMode(x.pin, INPUT_PULLUP);   delay(20); int up = analogReadMilliVolts(x.pin);
+    pinMode(x.pin, INPUT_PULLDOWN); delay(20); int dn = analogReadMilliVolts(x.pin);
+    pinMode(x.pin, INPUT);          delay(20); int fl = analogReadMilliVolts(x.pin);
+    Serial.printf("  %s  pull-up %4d mV | pull-down %4d mV | solto %4d mV\n", x.nome, up, dn, fl);
+  }
+  // Teste cruzado: forca A em 1 (B com pull-down) e A em 0 (B com pull-up).
+  // Se B acompanhar A nos dois casos -> curto entre A e B.
+  const int pares[][2] = {{1, 2}, {0, 1}, {0, 2}};   // indices em p[]
+  Serial.println("Teste cruzado (A forcado; B lido):");
+  for (auto &pr : pares) {
+    for (int dir = 0; dir < 2; dir++) {
+      const auto &A = p[pr[dir]], &B = p[pr[1 - dir]];
+      pinMode(A.pin, OUTPUT);
+      digitalWrite(A.pin, HIGH); pinMode(B.pin, INPUT_PULLDOWN); delay(20);
+      int hi = analogReadMilliVolts(B.pin);
+      digitalWrite(A.pin, LOW);  pinMode(B.pin, INPUT_PULLUP);   delay(20);
+      int lo = analogReadMilliVolts(B.pin);
+      pinMode(A.pin, INPUT);
+      bool curto = hi > 2000 && lo < 1000;
+      Serial.printf("  %s=1 -> %s=%4d mV | %s=0 -> %s=%4d mV  %s\n", A.nome, B.nome, hi, A.nome, B.nome, lo,
+                    curto ? "<- CURTO" : (hi > 500 || lo < 2500) ? "<- fuga/acoplamento?" : "ok");
+    }
+  }
+  // devolve os pinos ao I2S
+  i2s_pin_config_t pins = {};
+  pins.mck_io_num = I2S_PIN_NO_CHANGE;
+  pins.bck_io_num = PIN_I2S_BCLK;
+  pins.ws_io_num = PIN_I2S_LRCK;
+  pins.data_out_num = PIN_I2S_DIN;
+  pins.data_in_num = I2S_PIN_NO_CHANGE;
+  i2s_set_pin(PORT, &pins);
+  i2s_zero_dma_buffer(PORT);
+  i2s_start(PORT);
+}
 
 }  // namespace audio

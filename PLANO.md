@@ -8,14 +8,14 @@
 |---|---|---|
 | 0 | Esqueleto PlatformIO + mapa de hardware + smoke test | ✅ LittleFS, I2C, MCP 0x20 **na placa** e **16/16 teclas corretas**. Pendente só o beep (buzzer sem alimentação, §1.1 #6) |
 | 1 | Geração dos áudios (gTTS → WAV) + upload LittleFS | ✅ 54 WAV (1,8 MB) gravados; LittleFS 2,0/6,2 MB; smoke test lista todos |
-| 2 | Player I2S (MAX98357A) com fila de clipes | 🟡 software OK (tempos certos, sem erros); **MAX mudo** na placa (antes só soava apertando o J1). Próximo: 5 jumpers XIAO→MAX fora da placa → soquete ou MAX danificado |
+| 2 | Player I2S (MAX98357A) com fila de clipes | ✅ `src/player.*` (renomeado de `audio.*`: conflitava com o `Audio.h` da lib). Calculadora ouvida na placa. Volume `v0..v300`, sonda `p`. Teste independente com a lib ESP32-audioI2S: `pio run -e libtest -t upload` |
 | 3 | Número → lista de clipes (lógica pura + testes) | ✅ 6/6 testes (40 asserções) passando na XIAO |
 | 4 | Teclado MCP23017 (debounce, eventos) | ✅ `src/keypad` (polling 10 ms, debounce, evento só ao apertar, reconexão automática); testado com as teclas reais |
-| 5 | Máquina de estados da calculadora | ✅ `lib/calc` (11/11 testes) **integrada** no `main.cpp`: teclado/serial → calc → áudio; fluxo completo conferido pelo log. Falta só ouvir (MAX mudo) |
+| 5 | Máquina de estados da calculadora | ✅ `lib/calc` (11/11 testes) **integrada** no `main.cpp`: teclado/serial → calc → áudio; fluxo completo conferido pelo log. Ouvida na placa |
 | 6 | Erros, buzzer, polimento (interromper fala, volume) | ⬜ |
 | 7 | Checklist de aceitação | ⬜ |
 
-**Fase atual:** 2 (MAX98357A mudo — teste com 5 jumpers fora da placa) → depois 6 (polimento) · **Último commit/tag:** ver `git log`
+**Fase atual:** 6 (polimento) → 7 (aceitação) · **Último commit/tag:** ver `git log`
 
 ---
 
@@ -130,7 +130,7 @@ Regras do pt-BR para a montagem dos números (Fase 3): `100`=“cem”, `101–1
 - **Resultado (30/11):** 54 clipes, todos 16 kHz/mono/16 bit, silêncio de início/fim < 0,1 s, picos de volume parecidos (15–28 k). Mais curto: `e` (0,39 s); mais longo: `f_limite` (4,3 s).
 - **Risco:** o TTS fala palavras soltas com entonação “final de frase”. Se soar picotado, ajustamos o texto (ex.: sem pontuação) ou o corte de silêncio no `ffmpeg`.
 
-### Fase 2 — Player de áudio *(software pronto; falta avaliação de áudio com bom contato)*
+### Fase 2 — Player de áudio *(✅ concluída: calculadora ouvida na placa)*
 - **Arquivos novos:** `src/audio.h/.cpp` — `audio::begin()`, `audio::say(const char* const* clips, n)` (enfileira), `audio::stop()`, `audio::busy()`.
 - **Detalhes:** I2S legado (`driver/i2s.h`), 16 kHz, 16 bit, **duplicar a amostra nos dois canais**; ler o WAV por blocos de 1 KB **percorrendo os chunks RIFF** (o ffmpeg insere `LIST`: os dados começam no byte **78**, não 44), validando formato; abrir o próximo clipe sem pausa; task no núcleo 0 (o `loop()` roda no 1); `tx_desc_auto_clear` + `i2s_zero_dma_buffer` no fim da fila (sem zumbido); `stop()` por contador de geração (descarta o clipe atual no próximo bloco).
 - **Implementado:** `src/audio.h/.cpp` — `begin()`, `say(clips, n)`, `say(clip)`, `sayNumber(n)`, `sayResult(centi)` (usam `numspeech`), `stop()`, `busy()`, `setVolume(0..100)`, `testTone(ms)` (onda quadrada 1 kHz, independe dos WAV), `errors()`.

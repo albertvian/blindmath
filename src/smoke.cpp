@@ -9,7 +9,7 @@
 #include <Wire.h>
 #include <LittleFS.h>
 #include <stdlib.h>
-#include "audio.h"
+#include "player.h"
 #include "pins.h"
 
 static const uint8_t IODIRA = 0x00, GPPUA = 0x0C, GPIOA = 0x12;
