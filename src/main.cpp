@@ -39,7 +39,8 @@ static void beep(int hz, int ms) {                 // buzzer passivo: precisa de
   ledcWriteTone(0, 0);
 }
 
-static int busSDA, busSCL, busSDAnp, busSCLnp, busSDAmv, busSCLmv;
+static int busSDA, busSCL, busSDAnp, busSCLnp, busSDAmv, busSCLmv, xSDAwhenSCL0, xSCLwhenSDA0;
+static bool busError = false;
 
 static void report() {
   Serial.println("\n== BlindMath: smoke test ==");
@@ -62,6 +63,9 @@ static void report() {
   Serial.printf("  sem pull-up do ESP: SDA=%d SCL=%d  (0 aqui = falta resistor de pull-up externo)\n",
                 busSDAnp, busSCLnp);
   Serial.printf("  tensao (ADC): SDA=%d mV  SCL=%d mV\n", busSDAmv, busSCLmv);
+  Serial.printf("  cruzado: SCL forcado 0 -> SDA=%d mV %s | SDA forcado 0 -> SCL=%d mV %s\n",
+                xSDAwhenSCL0, xSDAwhenSCL0 > 2500 ? "ok" : "<- CURTO/FUGA SDA-SCL",
+                xSCLwhenSDA0, xSCLwhenSDA0 > 2500 ? "ok" : "<- CURTO/FUGA SDA-SCL");
   Serial.println("I2C scan:"); Serial.flush();
   int found = 0;
   for (uint8_t a = 1; a < 127; a++) {
@@ -72,10 +76,29 @@ static void report() {
       found++;
     } else if (e != 2 && a == 1) {
       Serial.printf("  erro de barramento %u no 1o endereco (4/5 = timeout/linha presa) - scan abortado\n", e);
+      busError = true;
       break;
     }
   }
   if (!found) Serial.println("  nenhum dispositivo! Confira SDA=D4, SCL=D5, VCC e GND do MCP");
+  if (!found && !busError) {
+    // Diagnostico: tenta com SDA/SCL trocados e clock lento
+    struct { int sda, scl; uint32_t hz; const char *nome; } tent[] = {
+      {PIN_SDA, PIN_SCL, 10000, "normal, 10 kHz"},
+      {PIN_SCL, PIN_SDA, 100000, "SDA<->SCL trocados, 100 kHz"},
+      {PIN_SCL, PIN_SDA, 10000, "SDA<->SCL trocados, 10 kHz"},
+    };
+    for (auto &t : tent) {
+      Wire.end(); Wire.begin(t.sda, t.scl, t.hz); Wire.setTimeOut(20);
+      int f = 0;
+      for (uint8_t a = 1; a < 127; a++) {
+        Wire.beginTransmission(a);
+        if (Wire.endTransmission() == 0) { Serial.printf("  [%s] achou 0x%02X\n", t.nome, a); f++; }
+      }
+      if (!f) Serial.printf("  [%s] nada\n", t.nome);
+    }
+    Wire.end(); Wire.begin(PIN_SDA, PIN_SCL, 100000); Wire.setTimeOut(20);
+  }
 
   // 3) MCP23017: entradas + pull-up, e confere lendo de volta
   uint16_t dir = 0, pu = 0;
@@ -98,6 +121,11 @@ void setup() {
   pinMode(PIN_SDA, INPUT_PULLUP); pinMode(PIN_SCL, INPUT_PULLUP); delay(5);
   busSDA = digitalRead(PIN_SDA); busSCL = digitalRead(PIN_SCL);
   busSDAmv = analogReadMilliVolts(PIN_SDA); busSCLmv = analogReadMilliVolts(PIN_SCL);
+  // Teste cruzado: forca uma linha em 0 e mede a outra (deve continuar ~3 V se nao houver curto SDA-SCL)
+  pinMode(PIN_SDA, INPUT_PULLUP); pinMode(PIN_SCL, OUTPUT); digitalWrite(PIN_SCL, LOW); delay(5);
+  xSDAwhenSCL0 = analogReadMilliVolts(PIN_SDA);
+  pinMode(PIN_SCL, INPUT_PULLUP); pinMode(PIN_SDA, OUTPUT); digitalWrite(PIN_SDA, LOW); delay(5);
+  xSCLwhenSDA0 = analogReadMilliVolts(PIN_SCL);
   pinMode(PIN_SDA, INPUT_PULLUP); pinMode(PIN_SCL, INPUT_PULLUP);   // analogRead reconfigura o pino
   Wire.begin(PIN_SDA, PIN_SCL, 100000);   // 100 kHz durante o diagnostico
   Wire.setTimeOut(20);                    // ms - evita travar se o barramento estiver preso
@@ -109,6 +137,21 @@ void setup() {
   Serial.println("Beep enviado.");
 }
 
+// Testador de continuidade: com pull-DOWN interno (~45k), a linha so fica em ~3 V se o
+// pull-up de 4,7k do modulo estiver realmente ligado a ela. Quando as duas fecham, reconfigura o MCP.
+static void contactTest() {
+  Wire.end();
+  pinMode(PIN_SDA, INPUT_PULLDOWN); pinMode(PIN_SCL, INPUT_PULLDOWN); delay(5);
+  int sda = analogReadMilliVolts(PIN_SDA), scl = analogReadMilliVolts(PIN_SCL);
+  Serial.printf("contato: SDA %4d mV %-6s | SCL %4d mV %-6s\n",
+                sda, sda > 2000 ? "OK" : "ABERTO", scl, scl > 2000 ? "OK" : "ABERTO");
+  Wire.begin(PIN_SDA, PIN_SCL, 100000); Wire.setTimeOut(20);
+  Wire.beginTransmission(MCP_ADDR);
+  if (Wire.endTransmission() == 0 && mcpWrite(IODIRA, 0xFF, 0xFF) && mcpWrite(GPPUA, 0xFF, 0xFF))
+    Serial.printf(">>> MCP23017 0x%02X RESPONDEU e foi configurado! Aperte as teclas...\n", MCP_ADDR);
+  delay(500);
+}
+
 void loop() {
   static uint16_t stable = 0, prev = 0;
   static bool wasConn = true;
@@ -118,7 +161,7 @@ void loop() {
   wasConn = conn;
   if (millis() - tBeat > 2000) { tBeat = millis(); Serial.printf("vivo %lus\n", millis() / 1000); }
   uint16_t now;
-  if (!mcpReadKeys(now)) { Serial.println("falha de leitura I2C"); delay(500); return; }
+  if (!mcpReadKeys(now)) { contactTest(); return; }
 
   // Debounce: aceita o estado so apos 2 leituras iguais seguidas (~20 ms)
   if (now == prev && now != stable) {

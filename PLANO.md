@@ -6,16 +6,16 @@
 
 | Fase | Descrição | Status |
 |---|---|---|
-| 0 | Esqueleto PlatformIO + mapa de hardware + smoke test | ✅ entregue (testar na placa) |
-| 1 | Geração dos áudios (gTTS → WAV) + upload LittleFS | ⬜ |
-| 2 | Player I2S (MAX98357A) com fila de clipes | ⬜ |
-| 3 | Número → lista de clipes (lógica pura + testes no PC) | ⬜ |
+| 0 | Esqueleto PlatformIO + mapa de hardware + smoke test | 🟡 MCP OK fora da placa; **na placa falta o jumper de GND** e o teste das 16 teclas (ver §1.1) |
+| 1 | Geração dos áudios (gTTS → WAV) + upload LittleFS | ⬜ (antes: instalar Python + ffmpeg) |
+| 2 | Player I2S (MAX98357A) com fila de clipes | ⬜ (MAX pode ter sido danificado — ver §1.1) |
+| 3 | Número → lista de clipes (lógica pura + testes) | 🟡 código + 40 asserções prontos e compilando; **falta rodar** `pio test` com a placa no USB |
 | 4 | Teclado MCP23017 (debounce, eventos) | ⬜ |
 | 5 | Máquina de estados da calculadora | ⬜ |
 | 6 | Erros, buzzer, polimento (interromper fala, volume) | ⬜ |
 | 7 | Checklist de aceitação | ⬜ |
 
-**Fase atual:** 0 · **Último commit/tag:** —
+**Fase atual:** 0 (bancada) e 3 (rodar testes) · **Último commit/tag:** `eba5207` (primeiro commit) — Fases 0/3 ainda não commitadas
 
 ---
 
@@ -30,23 +30,39 @@
 | I2C SDA | D4 | 5 | MCP23017 SDA |
 | I2C SCL | D5 | 6 | MCP23017 SCL |
 
-**Teclas** (16, todas ligadas ao GND → pull-up interno do MCP, ativas em nível baixo; INTA/INTB não ligados → usar *polling*):
+**Teclas** (16, todas ligadas ao GND → pull-up interno do MCP, ativas em nível baixo; INTA/INTB não ligados → usar *polling*).
+Mapa refeito a partir da netlist + pinagem do módulo CJMCU-2317 (fileira longa: `PA7..PA0,GND,VCC | PB0..PB7,GND,VCC`; o módulo fica invertido na placa → **J3 = VCC,GND,PA0..PA7** e **J2 = VCC,GND,PB7..PB0**). *Ainda não confirmado com as teclas reais.*
 
 | GPA0 | GPA1 | GPA2 | GPA3 | GPA4 | GPA5 | GPA6 | GPA7 |
 |---|---|---|---|---|---|---|---|
-| `+` | `9` | `8` | `7` | `4` | `5` | `6` | `-` |
+| `1` | `2` | `3` | `*` | `0` | `C` (Limpar) | `=` | `/` |
 
 | GPB0 | GPB1 | GPB2 | GPB3 | GPB4 | GPB5 | GPB6 | GPB7 |
 |---|---|---|---|---|---|---|---|
-| `/` | `=` | `C` (Limpar) | `0` | `*` | `3` | `2` | `1` |
+| `6` | `-` | `5` | `4` | `7` | `8` | `9` | `+` |
 
 Tudo isso está em `include/pins.h` (tabela `KEYMAP`).
 
+**Módulo MCP23017 (CJMCU-2317), conector curto de 7 pinos**, a partir do pad quadrado: `VCC GND SCL SDA RST ITA ITB` (J5 numerado ao contrário: 7=VCC, 6=GND, 5=SCL, 4=SDA, 3=RST). O módulo tem pull-ups de 4,7 kΩ no I2C.
+
+### 1.1 Resultado da bancada (Fase 0) — o que já foi encontrado
+| # | Problema | Situação |
+|---|---|---|
+| 1 | Driver do Zadig/libwdi (`oem77.inf`) na interface serial da XIAO → sem porta COM | ✅ removido; XIAO = **COM5** |
+| 2 | **XIAO e MAX98357A montados em soquetes trocados** (D5 caía num GND do MAX) | ✅ corrigido. ⚠️ o MAX ficou no soquete da XIAO — **pode ter queimado**; conferir na Fase 2 |
+| 3 | **RST do MCP23017 sem ligação** (J5 pino 3 vazio) → chip preso em reset | ✅ fio RST→VCC no módulo |
+| 4 | Jumper Dupont do SCL partido | ✅ trocado. Com 5 fios fora da placa o MCP respondeu em **0x20** |
+| 5 | **Soquete J5 sem contato** em SDA/SCL (e provavelmente GND) | 🟡 SDA e SCL com jumpers diretos XIAO→módulo; **falta jumper GND** (na placa dá timeout I2C) |
+| 6 | **Buzzer sem alimentação**: BZ1 entre GND e coletor do Q1 | ❌ precisa corrigir: `+` do buzzer no 3V3 (ou 5 V), `−` no coletor |
+| 7 | XIAO D5 testada fora da placa | ✅ pino bom |
+
+**Correções para a próxima versão da PCB (KiCad):** J5 pino 3 (RST) → +3.3V · `+` do BZ1 → +3.3V/VBUS · J3 pino 1 usa símbolo `+3V3` (rede separada de `+3.3V`, ficou desligado) · `.kicad_pcb` atual tem 17 trilhas desconectadas e J2/J3 sobrepostos (~0,5 mm fora do passo do módulo) · isolação de 0,5 mm até o cobre de GND é apertada para placa caseira (usar 0,8–1 mm) · considerar soldar o módulo em vez de usar soquete.
+
 ### ⚠️ Pontos de atenção (verificar na bancada)
-1. **Ordem dos pinos J2/J3 → GPA/GPB foi deduzida** da silkscreen do módulo (PA7…PA0 / PB0…PB7). O smoke test da Fase 0 imprime a tecla + bit; se algo vier trocado, corrija só o `KEYMAP`.
-2. **Endereço I2C:** assumido `0x20` (A0–A2 em GND). O scanner da Fase 0 confirma.
+1. **`KEYMAP`** deduzido (acima) — o smoke test imprime tecla + bit; se algo vier trocado, corrija só o `KEYMAP`.
+2. **Endereço I2C:** `0x20` ✅ confirmado.
 3. **MAX98357A em 3,3 V** → volume baixo. Se faltar volume, alimente o Vin pelo 5 V (VBUS). `GAIN` está no GND (≈12 dB) e `SD` flutuando (mistura L+R ÷ 2, ok para mono).
-4. **Buzzer “psv” (passivo)** → precisa de onda (usamos `ledcWriteTone`), não de nível DC. Se for do tipo magnético (bobina), adicione diodo de roda-livre em paralelo.
+4. **Buzzer “psv” (passivo)** → precisa de onda (usamos `ledcWriteTone`), não de nível DC. Se for do tipo magnético (bobina), adicione diodo de roda-livre em paralelo. **Hoje não toca: falta alimentação (§1.1 #6).**
 5. **PN2222A**: pinagem EBC no esquema; confira com o seu encapsulamento TO-92.
 
 ---
@@ -91,13 +107,16 @@ Regras do pt-BR para a montagem dos números (Fase 3): `100`=“cem”, `101–1
 
 > Para cada fase: **peça só o necessário**, rode o critério de aceite, faça `git commit` e marque ✅ acima.
 
-### Fase 0 — Esqueleto *(entregue)*
+### Fase 0 — Esqueleto *(em bancada — ver §1.1)*
 - **Arquivos:** `platformio.ini`, `partitions.csv`, `include/pins.h`, `src/main.cpp` (smoke test), `tools/gerar_audios.py`.
 - **Aceite:** `pio run -t upload` + monitor serial mostra: LittleFS, scan I2C (`0x20`), `MCP23017 configurado`, beep no boot, e cada tecla impressa com o caractere certo.
+- **O smoke test virou ferramenta de diagnóstico** (útil sem multímetro): espera o monitor abrir (USB nativa), imprime `vivo` a cada 2 s, mede SDA/SCL com ADC (com/sem pull-up), teste cruzado de curto SDA↔SCL, scan que não trava, e — se o MCP não responder — um **testador de contato em tempo real** (pull-down interno: `OK` = o pull-up de 4,7 kΩ do módulo está ligado à linha) que reconfigura o MCP sozinho quando ele aparece.
+- **Monitor serial:** a USB nativa reseta e reabre a porta; use `pio device monitor` e aperte **R** na XIAO se não aparecer o boot.
 - **Se falhar:** me mande o log serial inteiro.
 
 ### Fase 1 — Áudios
 - **Arquivos:** `tools/gerar_audios.py` (já pronto), `data/*.wav`.
+- **Pré-requisito:** este PC **não tem Python** no PATH (`python` abre a Microsoft Store). Instale pelo python.org (marque *Add to PATH*) e o ffmpeg (ex.: `winget install Gyan.FFmpeg`).
 - **Passos:** `pip install gTTS` → instalar ffmpeg → `python tools/gerar_audios.py` → ouvir alguns WAV no PC (conferir corte de silêncio e volume) → `pio run -t uploadfs`.
 - **Aceite:** ~55 arquivos em `data/`, total < 5 MB; o smoke test lista todos no boot.
 - **Risco:** o TTS fala palavras soltas com entonação “final de frase”. Se soar picotado, ajustamos o texto (ex.: sem pontuação) ou o corte de silêncio no `ffmpeg`.
@@ -107,10 +126,14 @@ Regras do pt-BR para a montagem dos números (Fase 3): `100`=“cem”, `101–1
 - **Detalhes:** I2S legado (`driver/i2s.h`), 16 kHz, 16 bit, **duplicar a amostra nos dois canais**; ler o WAV por blocos de 1 KB (pular cabeçalho de 44 bytes, validar o formato); abrir o próximo clipe sem pausa; task em núcleo separado.
 - **Aceite:** ao ligar, toca “BlindMath ligada!”; uma sequência `1000 + 200 + e + 70 + e + 3` sai contínua, sem estalo.
 
-### Fase 3 — Número → clipes (lógica pura)
-- **Arquivos novos:** `src/numspeech.h/.cpp` — `int numberToClips(long n, const char** out, int max)` e `int resultToClips(...)` (com vírgula); `test/test_numspeech/test_main.cpp` (Unity, `pio test -e native`).
-- **Aceite:** testes para 0, 7, 10, 15, 20, 21, 100, 101, 110, 200, 273, 999, 1000, −5, −1000, 1100, 1250, 1998, 1000000 e decimais (3,33 · 0,05).
-- **Vantagem:** roda no PC, sem placa → barato e rápido de depurar.
+### Fase 3 — Número → clipes (lógica pura) *(código pronto; falta rodar os testes)*
+- **Arquivos:** `lib/numspeech/numspeech.h/.cpp` (em `lib/` e não em `src/`: assim o PlatformIO compila o módulo tanto no firmware quanto nos testes, na placa e no PC) e `test/test_numspeech/test_main.cpp` (Unity, 6 grupos / 40 asserções).
+- **API** (`namespace numspeech`): `int numberToClips(long n, const char** out, int max)` e `int resultToClips(long centi, const char** out, int max)` — `centi` = resultado × 100 (2 casas, já truncado pela calculadora). Retornam o nº de clipes ou **−1** se fora de ±1.000.000 ou se não couber em `max` (`MAX_CLIPS = 24` sempre basta).
+- **Regras implementadas:** `100`=cem, `101–199`=cento e…; “e” entre centena/dezena/unidade; `mil` sem “um”; “e” depois do mil só se o resto < 100 ou for centena redonda (*mil e cem*, *dois mil e trezentos*, *mil duzentos e trinta*); `1000000` = “um milhão”; negativo = “menos …”. Decimais: zeros à direita omitidos (*2,50 → dois vírgula cinco*), `0,05 → zero vírgula zero cinco`, `3,33 → três vírgula trinta e três`, parte decimal nula não é falada.
+- **Como rodar:**
+  - **Na placa** (só precisa da XIAO no USB): `pio test -e seeed_xiao_esp32s3 -f test_numspeech`
+  - **No PC:** `pio test -e native -f test_numspeech` — **precisa de gcc** (este PC não tem; instalar MinGW-w64/MSYS2 e pôr no PATH).
+- **Aceite:** todos os testes passando (0, 7, 10, 15, 20, 21, 99, 100, 101, 110, 200, 273, 999, 1000, 1001, 1050, 1100, 1250, 1998, 2000, 2300, 100000, 101000, 998001, 999999, 1000000, −5, −1000, −1000000, limites/buffer e decimais 3,33 · 0,05 · 2,50 · 7,00 · −0,50 · −3,33).
 
 ### Fase 4 — Teclado
 - **Arquivos novos:** `src/keypad.h/.cpp` — `keypad::begin()`, `bool keypad::poll(char &key)` (evento de **pressionar**, com debounce).
