@@ -9,13 +9,13 @@
 | 0 | Esqueleto PlatformIO + mapa de hardware + smoke test | 🟡 MCP OK fora da placa; **na placa falta o jumper de GND** e o teste das 16 teclas (ver §1.1) |
 | 1 | Geração dos áudios (gTTS → WAV) + upload LittleFS | ⬜ (antes: instalar Python + ffmpeg) |
 | 2 | Player I2S (MAX98357A) com fila de clipes | ⬜ (MAX pode ter sido danificado — ver §1.1) |
-| 3 | Número → lista de clipes (lógica pura + testes) | 🟡 código + 40 asserções prontos e compilando; **falta rodar** `pio test` com a placa no USB |
+| 3 | Número → lista de clipes (lógica pura + testes) | ✅ 6/6 testes (40 asserções) passando na XIAO |
 | 4 | Teclado MCP23017 (debounce, eventos) | ⬜ |
 | 5 | Máquina de estados da calculadora | ⬜ |
 | 6 | Erros, buzzer, polimento (interromper fala, volume) | ⬜ |
 | 7 | Checklist de aceitação | ⬜ |
 
-**Fase atual:** 0 (bancada) e 3 (rodar testes) · **Último commit/tag:** `eba5207` (primeiro commit) — Fases 0/3 ainda não commitadas
+**Fase atual:** 0 (bancada: jumper GND + teste das 16 teclas) · próxima de software: 1 (áudios) · **Último commit/tag:** ver `git log` (Fase 3 concluída)
 
 ---
 
@@ -126,13 +126,13 @@ Regras do pt-BR para a montagem dos números (Fase 3): `100`=“cem”, `101–1
 - **Detalhes:** I2S legado (`driver/i2s.h`), 16 kHz, 16 bit, **duplicar a amostra nos dois canais**; ler o WAV por blocos de 1 KB (pular cabeçalho de 44 bytes, validar o formato); abrir o próximo clipe sem pausa; task em núcleo separado.
 - **Aceite:** ao ligar, toca “BlindMath ligada!”; uma sequência `1000 + 200 + e + 70 + e + 3` sai contínua, sem estalo.
 
-### Fase 3 — Número → clipes (lógica pura) *(código pronto; falta rodar os testes)*
+### Fase 3 — Número → clipes (lógica pura) *(✅ concluída — 6/6 testes passando na placa)*
 - **Arquivos:** `lib/numspeech/numspeech.h/.cpp` (em `lib/` e não em `src/`: assim o PlatformIO compila o módulo tanto no firmware quanto nos testes, na placa e no PC) e `test/test_numspeech/test_main.cpp` (Unity, 6 grupos / 40 asserções).
 - **API** (`namespace numspeech`): `int numberToClips(long n, const char** out, int max)` e `int resultToClips(long centi, const char** out, int max)` — `centi` = resultado × 100 (2 casas, já truncado pela calculadora). Retornam o nº de clipes ou **−1** se fora de ±1.000.000 ou se não couber em `max` (`MAX_CLIPS = 24` sempre basta).
 - **Regras implementadas:** `100`=cem, `101–199`=cento e…; “e” entre centena/dezena/unidade; `mil` sem “um”; “e” depois do mil só se o resto < 100 ou for centena redonda (*mil e cem*, *dois mil e trezentos*, *mil duzentos e trinta*); `1000000` = “um milhão”; negativo = “menos …”. Decimais: zeros à direita omitidos (*2,50 → dois vírgula cinco*), `0,05 → zero vírgula zero cinco`, `3,33 → três vírgula trinta e três`, parte decimal nula não é falada.
 - **Como rodar:**
   - **Na placa** (só precisa da XIAO no USB): `pio test -e seeed_xiao_esp32s3 -f test_numspeech`
-  - **No PC:** `pio test -e native -f test_numspeech` — **precisa de gcc** (este PC não tem; instalar MinGW-w64/MSYS2 e pôr no PATH).
+  - **No PC:** `pio test -e native -f test_numspeech` — precisa de gcc no PATH (MinGW-w64/MSYS2). Obs.: neste PC o código compila com `zig c++`, mas o **Smart App Control do Windows bloqueia rodar o .exe** de teste → use a placa.
 - **Aceite:** todos os testes passando (0, 7, 10, 15, 20, 21, 99, 100, 101, 110, 200, 273, 999, 1000, 1001, 1050, 1100, 1250, 1998, 2000, 2300, 100000, 101000, 998001, 999999, 1000000, −5, −1000, −1000000, limites/buffer e decimais 3,33 · 0,05 · 2,50 · 7,00 · −0,50 · −3,33).
 
 ### Fase 4 — Teclado
