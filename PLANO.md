@@ -1,6 +1,5 @@
 # BlindMath — Plano de implementação
 
-> **Este arquivo é a fonte de verdade do projeto.** Se a conversa acabar (tokens/contexto), abra um chat novo, anexe **só este arquivo** (+ o arquivo da fase atual, se precisar) e use o *Prompt de retomada* no fim.
 
 ## STATUS (atualize ao fim de cada fase)
 
@@ -82,7 +81,7 @@ Tudo isso está em `include/pins.h` (tabela `KEYMAP`).
 | Erros | Divisão por zero → fala o erro e volta ao item 3 (como `Limpar`) | Pedido do fluxo |
 | Vocabulário (~55 clipes) | `0–19`, `20…90`, `100`(cem), `cento`, `200…900`, `1000`(mil), `milhao`, `e`, `menos`, `mais`, `vezes`, `dividido`, `igual`, `virgula` + frases `f_*` | Montagem por regra gramatical do pt-BR |
 
-### ❓ Decisões em aberto (valem o default se você não responder)
+### ❓ Decisões em aberto 
 - **Limite vale para o resultado?** Entradas são −1000…1000, mas `1000 × 1000 = 1.000.000`. *Default:* o resultado pode ir até ±1.000.000, falado por extenso (“mil novecentos e noventa e oito”).
 - **Divisão não exata** (10 ÷ 3). *Default:* 2 casas decimais, truncadas, falado com “vírgula” (“três vírgula trinta e três”).
 - **Tecla `=` sem digitar nada:** *Default:* repete “Digite o primeiro/segundo número”.
@@ -113,7 +112,6 @@ Regras do pt-BR para a montagem dos números (Fase 3): `100`=“cem”, `101–1
 
 ## 4. Fases (cada uma cabe em uma conversa curta)
 
-> Para cada fase: **peça só o necessário**, rode o critério de aceite, faça `git commit` e marque ✅ acima.
 
 ### Fase 0 — Esqueleto *(em bancada — ver §1.1)*
 - **Arquivos:** `platformio.ini`, `partitions.csv`, `include/pins.h`, `src/main.cpp` (smoke test), `tools/gerar_audios.py`.
@@ -173,11 +171,3 @@ Checklist manual: `−1000+1000`, `999×999`, `7÷0`, `1001` (limite), `10÷3`, 
 5. Faça `git commit` por fase; escreva o commit no campo “Último commit” do STATUS.
 
 ## 6. Prompt de retomada (copie e cole em um chat novo)
-
-```
-Estou desenvolvendo o BlindMath (calculadora assistiva por voz, XIAO ESP32-S3,
-PlatformIO/Arduino). Anexei o PLANO.md, que contém o mapa de hardware, as decisões
-e o STATUS. Continue da fase marcada como "Fase atual". Antes de codar, releia as
-seções 1–3 do plano. Entregue apenas os arquivos da fase, e ao fim me diga o que
-atualizar no STATUS.
-```
